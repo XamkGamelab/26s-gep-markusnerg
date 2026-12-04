@@ -16,7 +16,7 @@ GameObject* Scene::CreateGameObject(const std::string& name)
 
     GameObject* rawPointer = gameObject.get();
 
-    m_gameObjects.push_back(std::move(gameObject));
+    m_pendingObjects.push_back(std::move(gameObject));
 
     return rawPointer;
 }
@@ -30,33 +30,19 @@ GameObject* Scene::AddGameObject(std::unique_ptr<GameObject> gameObject)
 
     GameObject* rawPointer = gameObject.get();
 
-    m_gameObjects.push_back(std::move(gameObject));
+    m_pendingObjects.push_back(std::move(gameObject));
 
     return rawPointer;
 }
 
 bool Scene::RemoveGameObject(GameObject* gameObject)
 {
-    if (gameObject == nullptr)
+    if (gameObject == nullptr || gameObject->IsDestroyed())
     {
         return false;
     }
 
-    const auto match = std::find_if(
-        m_gameObjects.begin(),
-        m_gameObjects.end(),
-        [gameObject](const std::unique_ptr<GameObject>& candidate)
-        {
-            return candidate.get() == gameObject;
-        });
-
-    if (match == m_gameObjects.end())
-    {
-        return false;
-    }
-
-    m_gameObjects.erase(match);
-    m_renderQueue.clear();
+    gameObject->Destroy();
 
     return true;
 }
@@ -70,7 +56,15 @@ GameObject* Scene::FindGameObject(const std::string& name) const
 {
     for (const std::unique_ptr<GameObject>& gameObject : m_gameObjects)
     {
-        if (gameObject->GetName() == name)
+        if (!gameObject->IsDestroyed() && gameObject->GetName() == name)
+        {
+            return gameObject.get();
+        }
+    }
+
+    for (const std::unique_ptr<GameObject>& gameObject : m_pendingObjects)
+    {
+        if (!gameObject->IsDestroyed() && gameObject->GetName() == name)
         {
             return gameObject.get();
         }
@@ -86,7 +80,25 @@ const std::vector<std::unique_ptr<GameObject>>& Scene::GetGameObjects() const
 
 std::size_t Scene::GetGameObjectCount() const
 {
-    return m_gameObjects.size();
+    std::size_t count = 0;
+
+    for (const std::unique_ptr<GameObject>& gameObject : m_gameObjects)
+    {
+        if (!gameObject->IsDestroyed())
+        {
+            ++count;
+        }
+    }
+
+    for (const std::unique_ptr<GameObject>& gameObject : m_pendingObjects)
+    {
+        if (!gameObject->IsDestroyed())
+        {
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 Camera& Scene::GetCamera()
@@ -104,12 +116,53 @@ void Scene::SetViewportSize(int width, int height)
     m_camera.SetViewportSize(width, height);
 }
 
+void Scene::FlushPendingObjects()
+{
+    if (m_pendingObjects.empty())
+    {
+        return;
+    }
+
+    for (std::unique_ptr<GameObject>& gameObject : m_pendingObjects)
+    {
+        m_gameObjects.push_back(std::move(gameObject));
+    }
+
+    m_pendingObjects.clear();
+}
+
+void Scene::RemoveDestroyedObjects()
+{
+    const auto firstRemoved = std::remove_if(
+        m_gameObjects.begin(),
+        m_gameObjects.end(),
+        [](const std::unique_ptr<GameObject>& gameObject)
+        {
+            return gameObject->IsDestroyed();
+        });
+
+    if (firstRemoved == m_gameObjects.end())
+    {
+        return;
+    }
+
+    m_gameObjects.erase(firstRemoved, m_gameObjects.end());
+
+    m_renderQueue.clear();
+}
+
 void Scene::Update(float deltaTime)
 {
-    for (const std::unique_ptr<GameObject>& gameObject : m_gameObjects)
+    FlushPendingObjects();
+
+    const std::size_t count = m_gameObjects.size();
+
+    for (std::size_t index = 0; index < count; ++index)
     {
-        gameObject->Update(deltaTime);
+        m_gameObjects[index]->Update(deltaTime);
     }
+
+    RemoveDestroyedObjects();
 }
 
 void Scene::CollectSprites()
@@ -118,7 +171,7 @@ void Scene::CollectSprites()
 
     for (const std::unique_ptr<GameObject>& gameObject : m_gameObjects)
     {
-        if (!gameObject->IsActive())
+        if (!gameObject->IsActive() || gameObject->IsDestroyed())
         {
             continue;
         }
@@ -157,6 +210,7 @@ void Scene::Render(Renderer2D& renderer)
 void Scene::Clear()
 {
     m_renderQueue.clear();
+    m_pendingObjects.clear();
     m_gameObjects.clear();
 }
 

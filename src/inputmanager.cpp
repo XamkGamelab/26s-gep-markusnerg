@@ -34,11 +34,17 @@ void InputManager::ProcessEvent(const SDL_Event& event)
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         m_mouseDown.insert(event.button.button);
         m_mousePressed.insert(event.button.button);
+        m_mousePosition = glm::vec2(event.button.x, event.button.y);
         break;
 
     case SDL_EVENT_MOUSE_BUTTON_UP:
         m_mouseUp.insert(event.button.button);
         m_mousePressed.erase(event.button.button);
+        m_mousePosition = glm::vec2(event.button.x, event.button.y);
+        break;
+
+    case SDL_EVENT_MOUSE_MOTION:
+        m_mousePosition = glm::vec2(event.motion.x, event.motion.y);
         break;
 
     default:
@@ -74,4 +80,19 @@ bool InputManager::IsMouseUp(unsigned int mouseBtnIdx) const
 bool InputManager::IsMousePressed(unsigned int mouseBtnIdx) const
 {
     return m_mousePressed.contains(mouseBtnIdx);
+}
+
+const glm::vec2& InputManager::GetMousePosition() const
+{
+    return m_mousePosition;
+}
+
+float InputManager::GetMouseX() const
+{
+    return m_mousePosition.x;
+}
+
+float InputManager::GetMouseY() const
+{
+    return m_mousePosition.y;
 }

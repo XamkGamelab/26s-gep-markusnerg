@@ -46,11 +46,15 @@ public:
     const std::string& GetName() const;
 
 private:
+    void FlushPendingObjects();
+    void RemoveDestroyedObjects();
     void CollectSprites();
 
     std::string m_name = "Scene";
 
     std::vector<std::unique_ptr<GameObject>> m_gameObjects;
+    std::vector<std::unique_ptr<GameObject>> m_pendingObjects;
+
     std::vector<SpriteRenderer*> m_renderQueue;
 
     Camera m_camera;

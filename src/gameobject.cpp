@@ -7,7 +7,7 @@ GameObject::GameObject(std::string name)
 
 void GameObject::Update(float deltaTime)
 {
-    if (!m_active)
+    if (!m_active || m_destroyed)
     {
         return;
     }
@@ -46,6 +46,16 @@ void GameObject::SetActive(bool active)
 bool GameObject::IsActive() const
 {
     return m_active;
+}
+
+void GameObject::Destroy()
+{
+    m_destroyed = true;
+}
+
+bool GameObject::IsDestroyed() const
+{
+    return m_destroyed;
 }
 
 std::size_t GameObject::GetComponentCount() const

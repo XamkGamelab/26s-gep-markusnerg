@@ -30,6 +30,12 @@ add_executable(GEP26S
     spriterenderer.hpp
     scene.cpp
     scene.hpp
+    level.cpp
+    level.hpp
+    enemy.cpp
+    enemy.hpp
+    tower.cpp
+    tower.hpp
 )
 
 target_include_directories(GEP26S PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

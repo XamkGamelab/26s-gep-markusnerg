@@ -67,6 +67,9 @@ public:
     void SetActive(bool active);
     bool IsActive() const;
 
+    void Destroy();
+    bool IsDestroyed() const;
+
     std::size_t GetComponentCount() const;
 
 private:
@@ -74,7 +77,8 @@ private:
 
     Transform m_transform;
 
-    bool m_active = true;
+    bool m_active    = true;
+    bool m_destroyed = false;
 
     std::vector<std::unique_ptr<IComponent>> m_components;
 };

@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <glm/glm.hpp>
+
 #include <unordered_set>
 
 class InputManager
@@ -25,6 +27,10 @@ public:
     bool IsMouseUp(unsigned int mouseBtnIdx) const;
     bool IsMousePressed(unsigned int mouseBtnIdx) const;
 
+    const glm::vec2& GetMousePosition() const;
+    float GetMouseX() const;
+    float GetMouseY() const;
+
 private:
     InputManager()  = default;
     ~InputManager() = default;
@@ -36,4 +42,6 @@ private:
     std::unordered_set<unsigned int> m_mouseDown;
     std::unordered_set<unsigned int> m_mouseUp;
     std::unordered_set<unsigned int> m_mousePressed;
+
+    glm::vec2 m_mousePosition{ 0.0f, 0.0f };
 };

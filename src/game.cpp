@@ -3,10 +3,12 @@
 #include "inputmanager.hpp"
 #include "resourcemanager.hpp"
 #include "spriterenderer.hpp"
-#include "testcomponent.hpp"
+#include "texture.hpp"
 #include "time.hpp"
 
 #include <glad/gl.h>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <iostream>
 
@@ -36,7 +38,6 @@ bool Game::init()
     }
 
     m_assetDirectory = std::string(basePath) + "assets/";
-    m_facePath       = m_assetDirectory + "awesomeface.png";
 
     if (!m_renderer.Init(m_assetDirectory + "shaders/"))
     {
@@ -44,106 +45,136 @@ bool Game::init()
         return false;
     }
 
+    m_enemyTexture = ResourceManager::Instance().LoadTexture(
+        m_assetDirectory + "awesomeface.png");
+
+    if (m_enemyTexture == nullptr)
+    {
+        std::cerr << "Failed to load enemy texture" << std::endl;
+        return false;
+    }
+
+    m_towerTypes.push_back(TowerTypes::Cannon());
+    m_towerTypes.push_back(TowerTypes::Rapid());
+
     m_renderer.SetViewport(kDefaultWidth, kDefaultHeight);
     m_scene.SetViewportSize(kDefaultWidth, kDefaultHeight);
+    m_scene.GetCamera().SetZoom(kCameraZoom);
 
     buildScene();
-    demonstrateSystems();
 
     m_isRunning = true;
 
-    std::cout << "Game initialized. Window " << kDefaultWidth
-              << "x" << kDefaultHeight << std::endl;
-    std::cout << "WASD = move camera, Q/E = zoom, R = reset camera, "
-              << "X = remove GreenBox, ESC = quit" << std::endl;
+    std::cout << "Game initialized." << std::endl;
+    std::cout << "1 = spawn Runner, 2 = spawn Brute" << std::endl;
+    std::cout << "3 = select Cannon, 4 = select Rapid, left click = build" << std::endl;
+    std::cout << "WASD/Q/E/R = camera, ESC = quit" << std::endl;
+    std::cout << "Selected tower: " << m_towerTypes[m_selectedTower].name << std::endl;
 
     return true;
 }
 
 void Game::buildScene()
 {
-    ResourceManager& resources = ResourceManager::Instance();
-
-    Texture* faceTexture = resources.LoadTexture(m_facePath);
-
-    GameObject* background = m_scene.CreateGameObject("Background");
-    SpriteRenderer* backgroundSprite = background->AddComponent<SpriteRenderer>();
-    backgroundSprite->SetSize(16.0f, 9.0f);
-    backgroundSprite->SetColor(0.16f, 0.18f, 0.26f, 1.0f);
-    backgroundSprite->SetLayer(-10);
-
-    GameObject* face = m_scene.CreateGameObject("Face");
-    face->GetTransform().SetPosition(-2.5f, 0.0f);
-    SpriteRenderer* faceSprite = face->AddComponent<SpriteRenderer>();
-    faceSprite->SetTexture(faceTexture);
-    faceSprite->SetSize(2.0f, 2.0f);
-    faceSprite->SetLayer(0);
-    face->AddComponent<SpinComponent>(40.0f);
-    face->AddComponent<TestComponent>(3.0f);
-    face->AddComponent<CounterComponent>();
-
-    GameObject* secondFace = m_scene.CreateGameObject("FaceTwo");
-    secondFace->GetTransform().SetPosition(2.5f, 0.0f);
-    SpriteRenderer* secondSprite = secondFace->AddComponent<SpriteRenderer>();
-    secondSprite->SetTexture(resources.LoadTexture(m_facePath));
-    secondSprite->SetSize(2.0f, 2.0f);
-    secondSprite->SetLayer(0);
-    secondFace->AddComponent<PulseComponent>(1.0f, 0.25f, 2.0f);
-
-    GameObject* tintedFace = m_scene.CreateGameObject("TintedFace");
-    tintedFace->GetTransform().SetPosition(0.0f, 1.8f);
-    SpriteRenderer* tintedSprite = tintedFace->AddComponent<SpriteRenderer>();
-    tintedSprite->SetTexture(faceTexture);
-    tintedSprite->SetSize(1.4f, 1.4f);
-    tintedSprite->SetColor(1.0f, 0.4f, 0.4f, 1.0f);
-    tintedSprite->SetLayer(1);
-
-    GameObject* greenBox = m_scene.CreateGameObject("GreenBox");
-    greenBox->GetTransform().SetPosition(0.0f, -1.8f);
-    SpriteRenderer* boxSprite = greenBox->AddComponent<SpriteRenderer>();
-    boxSprite->SetSize(1.2f, 1.2f);
-    boxSprite->SetColor(0.3f, 0.8f, 0.4f, 1.0f);
-    boxSprite->SetLayer(1);
-    greenBox->AddComponent<SpinComponent>(-70.0f);
+    m_level.Build(m_scene);
 }
 
-void Game::demonstrateSystems()
+void Game::spawnEnemy(const EnemyStats& stats)
 {
-    ResourceManager& resources = ResourceManager::Instance();
+    GameObject* enemyObject = m_scene.CreateGameObject("Enemy_" + stats.name);
 
-    std::cout << "--- scene and resources ---" << std::endl;
+    SpriteRenderer* sprite = enemyObject->AddComponent<SpriteRenderer>();
+    sprite->SetTexture(m_enemyTexture);
+    sprite->SetLayer(kEnemyLayer);
 
-    std::cout << "Scene '" << m_scene.GetName() << "' contains "
-              << m_scene.GetGameObjectCount() << " game objects" << std::endl;
+    EnemyComponent* enemy = enemyObject->AddComponent<EnemyComponent>();
+    enemy->Configure(stats, &m_level.GetWaypoints());
 
-    Texture* first  = resources.LoadTexture(m_facePath);
-    Texture* second = resources.LoadTexture(m_facePath);
+    enemy->SetOnKilled(
+        [this](EnemyComponent& killed)
+        {
+            ++m_killedCount;
 
-    std::cout << "Same identifier returns the same texture: "
-              << (first == second && first != nullptr ? "yes" : "no") << std::endl;
+            std::cout << killed.GetTypeName() << " killed, reward "
+                      << killed.GetReward() << std::endl;
+        });
 
-    std::cout << "Cached textures: " << resources.GetTextureCount()
-              << ", cached shaders: " << resources.GetShaderCount() << std::endl;
+    enemy->SetOnReachedBase(
+        [this](EnemyComponent& escaped)
+        {
+            ++m_escapedCount;
 
-    const GameObject* face = m_scene.FindGameObject("Face");
-    if (face != nullptr)
+            std::cout << escaped.GetTypeName() << " reached the base" << std::endl;
+        });
+}
+
+bool Game::placeTower(int gridX, int gridY)
+{
+    if (!m_level.CanPlaceTower(gridX, gridY))
     {
-        std::cout << "Face has " << face->GetComponentCount() << " components" << std::endl;
-
-        std::cout << "GetComponent<CounterComponent>() on Face: "
-                  << (face->GetComponent<CounterComponent>() != nullptr ? "found" : "nullptr")
-                  << std::endl;
+        std::cout << "Cannot build on tile (" << gridX << ", " << gridY << ")" << std::endl;
+        return false;
     }
 
-    const GameObject* background = m_scene.FindGameObject("Background");
-    if (background != nullptr)
+    const TowerStats& stats = m_towerTypes[m_selectedTower];
+
+    GameObject* towerObject = m_scene.CreateGameObject("Tower_" + stats.name);
+
+    const glm::vec2 world = m_level.GridToWorld(gridX, gridY);
+    towerObject->GetTransform().SetPosition(world.x, world.y);
+
+    SpriteRenderer* sprite = towerObject->AddComponent<SpriteRenderer>();
+    sprite->SetLayer(kTowerLayer);
+
+    TowerComponent* tower = towerObject->AddComponent<TowerComponent>();
+    tower->Configure(stats, &m_scene);
+    tower->SetGridPosition(gridX, gridY);
+
+    m_level.SetOccupied(gridX, gridY, true);
+
+    std::cout << "Built " << stats.name << " at (" << gridX << ", " << gridY << ")"
+              << std::endl;
+
+    return true;
+}
+
+void Game::handleMouseInput()
+{
+    const InputManager& input = InputManager::Instance();
+
+    if (!input.IsMouseDown(SDL_BUTTON_LEFT))
     {
-        std::cout << "GetComponent<CounterComponent>() on Background: "
-                  << (background->GetComponent<CounterComponent>() != nullptr ? "found" : "nullptr")
-                  << std::endl;
+        return;
     }
 
-    std::cout << "---------------------------" << std::endl;
+    const glm::vec2 world = screenToWorld(input.GetMousePosition());
+
+    int gridX = 0;
+    int gridY = 0;
+
+    if (!m_level.WorldToGrid(world, gridX, gridY))
+    {
+        return;
+    }
+
+    placeTower(gridX, gridY);
+}
+
+int Game::countLivingEnemies() const
+{
+    int count = 0;
+
+    for (const std::unique_ptr<GameObject>& gameObject : m_scene.GetGameObjects())
+    {
+        const EnemyComponent* enemy = gameObject->GetComponent<EnemyComponent>();
+
+        if (enemy != nullptr && enemy->IsAlive())
+        {
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 bool Game::initWindowAndContext()
@@ -155,7 +186,7 @@ bool Game::initWindowAndContext()
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 
     m_window = SDL_CreateWindow(
-        "GEP 26S",
+        "GEP 26S - Tower Defense",
         kDefaultWidth,
         kDefaultHeight,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
@@ -209,16 +240,29 @@ bool Game::initGlad()
               << GLAD_VERSION_MAJOR(version) << "."
               << GLAD_VERSION_MINOR(version) << std::endl;
 
-    const GLubyte* renderer  = glGetString(GL_RENDERER);
-    const GLubyte* glVersion = glGetString(GL_VERSION);
+    const GLubyte* renderer = glGetString(GL_RENDERER);
 
-    if (renderer != nullptr && glVersion != nullptr)
+    if (renderer != nullptr)
     {
         std::cout << "Renderer: " << reinterpret_cast<const char*>(renderer) << std::endl;
-        std::cout << "Version:  " << reinterpret_cast<const char*>(glVersion) << std::endl;
     }
 
     return true;
+}
+
+glm::vec2 Game::screenToWorld(const glm::vec2& screenPosition) const
+{
+    const float ndcX = (screenPosition.x / static_cast<float>(m_viewportWidth)) * 2.0f - 1.0f;
+    const float ndcY = 1.0f - (screenPosition.y / static_cast<float>(m_viewportHeight)) * 2.0f;
+
+    const Camera& camera = m_scene.GetCamera();
+
+    const glm::mat4 inverseViewProjection =
+        glm::inverse(camera.GetProjectionMatrix() * camera.GetViewMatrix());
+
+    const glm::vec4 world = inverseViewProjection * glm::vec4(ndcX, ndcY, 0.0f, 1.0f);
+
+    return glm::vec2(world.x, world.y);
 }
 
 void Game::run()
@@ -235,17 +279,8 @@ void Game::run()
 
 void Game::shutdown()
 {
-    const GameObject* face = m_scene.FindGameObject("Face");
-    if (face != nullptr)
-    {
-        const CounterComponent* counter = face->GetComponent<CounterComponent>();
-
-        if (counter != nullptr)
-        {
-            std::cout << "CounterComponent on Face counted "
-                      << counter->GetCount() << " updates" << std::endl;
-        }
-    }
+    std::cout << "Enemies killed: " << m_killedCount
+              << ", escaped: " << m_escapedCount << std::endl;
 
     m_scene.Clear();
     m_renderer.Shutdown();
@@ -278,18 +313,14 @@ void Game::processEvents()
     {
         if (event.type == SDL_EVENT_QUIT)
         {
-            std::cout << "SDL_EVENT_QUIT received." << std::endl;
             m_isRunning = false;
         }
         else if (event.type == SDL_EVENT_WINDOW_RESIZED)
         {
-            int width  = 0;
-            int height = 0;
-            SDL_GetWindowSize(m_window, &width, &height);
-            std::cout << "Window resized to " << width << "x" << height << std::endl;
+            SDL_GetWindowSize(m_window, &m_viewportWidth, &m_viewportHeight);
 
-            m_renderer.SetViewport(width, height);
-            m_scene.SetViewportSize(width, height);
+            m_renderer.SetViewport(m_viewportWidth, m_viewportHeight);
+            m_scene.SetViewportSize(m_viewportWidth, m_viewportHeight);
         }
 
         InputManager::Instance().ProcessEvent(event);
@@ -302,19 +333,35 @@ void Game::update(float deltaTime)
 
     if (input.IsKeyDown(SDLK_ESCAPE))
     {
-        std::cout << "Escape pressed." << std::endl;
         m_isRunning = false;
         return;
     }
 
-    if (input.IsKeyDown(SDLK_X))
+    if (input.IsKeyDown(SDLK_1))
     {
-        if (m_scene.RemoveGameObject("GreenBox"))
-        {
-            std::cout << "GreenBox removed, scene now has "
-                      << m_scene.GetGameObjectCount() << " game objects" << std::endl;
-        }
+        spawnEnemy(EnemyTypes::Runner());
     }
+
+    if (input.IsKeyDown(SDLK_2))
+    {
+        spawnEnemy(EnemyTypes::Brute());
+    }
+
+    if (input.IsKeyDown(SDLK_3))
+    {
+        m_selectedTower = 0;
+        std::cout << "Selected tower: " << m_towerTypes[m_selectedTower].name
+                  << " (cost " << m_towerTypes[m_selectedTower].cost << ")" << std::endl;
+    }
+
+    if (input.IsKeyDown(SDLK_4))
+    {
+        m_selectedTower = 1;
+        std::cout << "Selected tower: " << m_towerTypes[m_selectedTower].name
+                  << " (cost " << m_towerTypes[m_selectedTower].cost << ")" << std::endl;
+    }
+
+    handleMouseInput();
 
     m_scene.Update(deltaTime);
 
@@ -341,26 +388,18 @@ void Game::updateCamera(float deltaTime)
 
     if (input.IsKeyPressed(SDLK_Q))
     {
-        camera.SetZoom(camera.GetZoom() + deltaTime * 2.0f);
+        camera.SetZoom(camera.GetZoom() + deltaTime * 3.0f);
     }
 
     if (input.IsKeyPressed(SDLK_E))
     {
-        camera.SetZoom(camera.GetZoom() - deltaTime * 2.0f);
+        camera.SetZoom(camera.GetZoom() - deltaTime * 3.0f);
     }
 
     if (input.IsKeyDown(SDLK_R))
     {
         camera.SetPosition(glm::vec3(0.0f, 0.0f, 0.0f));
-        camera.SetZoom(3.0f);
-        std::cout << "Camera reset" << std::endl;
-    }
-
-    if (input.IsKeyUp(SDLK_W) || input.IsKeyUp(SDLK_A) ||
-        input.IsKeyUp(SDLK_S) || input.IsKeyUp(SDLK_D))
-    {
-        const glm::vec3& position = camera.GetPosition();
-        std::cout << "Camera position: " << position.x << ", " << position.y << std::endl;
+        camera.SetZoom(kCameraZoom);
     }
 }
 
